@@ -49,17 +49,19 @@ dominated by it; the cross terms need C-C pair data in the fit first.**
 | `<211>_zy` | 3.48 / 3.46 | 16 | +0.59 |
 | `<220>_zz` (-2,-2,0) | 4.02 / 4.08 | 4 | +0.42 |
 | `<220>_zz` (-2,0,-2) | 4.02 / 4.10 | 8 | +0.68 |
-| `<300>`, `<221>`, `<310>` (4.26-4.49) | | | running |
+| `<300>_zy` | 4.26 / 4.38 | 4 | +0.78 |
+| `<221>_zx` | 4.26 / 4.35 | 16 | +0.68 |
+| `<310>_zx` | 4.49 / 4.50 | 16 | +0.64 (0.14 eV/A left) |
 
-- **Every pair repels**, and the repulsion does not decay over 2.5-4.1 A.
+- **Every pair repels**, and the repulsion does not decay over 2.5-4.5 A.
   The C-C terms of the model end at 2.2 A, so beyond the `<110>` pair
   the carbons interact only through iron.
 - Each carbon keeps its bulk environment (two Fe at < 1.8 A, four at
   1.8-2.3 A) and its moment (-0.22 to -0.24 muB; -0.14 in `<110>`).
 - `<100>_zy` (two carbons 1.42 A apart, sharing an Fe neighbour): no
-  self-consistent state from the superposed start (residual 23); a start
-  from the perfect lattice is queued. The model fails here much as it did
-  for carbon in the hard-core prism.
+  self-consistent state, neither from the superposed start (residual 23)
+  nor from the perfect lattice (residual 290). The model fails here much
+  as it did for carbon in the hard-core prism.
 - From memory, not checked against the papers (arxiv was not reachable):
   DFT (Domain, Becquart and Foct, PRB 69, 144112 (2004), 128-atom cells)
   finds strong repulsion for the closest pairs and small interactions,
@@ -111,6 +113,66 @@ elasticity and the cell size.
   the band (bond) energy of the Fe d electrons, which is where the
   repulsion is; which term (the d-sp hopping range, the onsite level
   e_c, the moments of the expansion) is not yet resolved.
+
+### Term by term
+
+`examples/_carbon_pairs_terms.py`: unrelaxed pair energies (128 Fe) with
+one term changed at a time.
+
+| variant | E(FeC) - E(Fe) | `<111>` | `<200>` (-2,0,0) | `<220>` (-2,0,-2) | `<220>` (-2,-2,0) | `<310>` |
+|---|---|---|---|---|---|---|
+| model | -5.287 | -0.017 | +0.216 | +0.684 | -0.058 | +0.623 |
+| non-magnetic | -5.322 | -1.012 | -1.142 | -0.426 | -1.507 | -0.426 |
+| Fe Hubbard 8 -> 30 eV | -5.276 | -0.019 | +0.217 | +0.682 | -0.059 | +0.621 |
+| e_c + 1 eV | -5.444 | +0.114 | +0.315 | +0.658 | +0.027 | +0.605 |
+| Fe-C bonds x 0.8 | -2.250 | -0.402 | -0.203 | +0.552 | -0.479 | +0.483 |
+| Fe-C range 2.6/0.4 A | -5.287 | -0.017 | +0.216 | +0.684 | -0.058 | +0.623 |
+| carbon Hubbard x 3 | -5.304 | +0.011 | +0.240 | +0.679 | -0.039 | +0.619 |
+
+- **Without magnetism the far pairs attract** by 0.4-1.5 eV: the
+  interaction is as large and as long-ranged, with the opposite sign. It
+  goes through the response of the Fe d band, and its sign through the
+  magnetic state.
+- Charge (both Hubbard terms), the carbon level and a 20 % weaker bond
+  leave the 4-4.5 A pairs at +0.5 to +0.7 eV. The shorter range changes
+  nothing unrelaxed: carbon's six Fe neighbours (1.42, 2.01 A) are inside
+  both ranges and the next shell (3.17 A) outside both. **Carbon couples
+  to six Fe atoms only**; in the repulsive pairs an Fe neighbour of one
+  carbon is a first or second Fe neighbour of the other's, so the
+  interaction is carried over one or two Fe-Fe bonds, through the strong
+  quench of the axial neighbours (2.87 -> 2.08 muB).
+- **The iron itself is short-ranged.** Divacancies in the same cell
+  (`examples/_divacancy_rs.py`, unrelaxed): -0.30 eV (1NN), -0.16 eV (2NN),
+  and within 0.03 eV of zero from the third to the sixth neighbour. The
+  long range is specific to how carbon perturbs the d band.
+
+### Can a refit remove it?
+
+`examples/_carbon_pairs_sensitivity.py`: derivatives of the unrelaxed
+energies (54 Fe) with respect to the logarithm of each Fe-C parameter
+(eV per unit relative change).
+
+| parameter | E(FeC) - E(Fe) | `<111>` | `<200>` (-2,0,0) | `<200>` (0,0,-2) | `<220>` (-2,0,-2) | `<220>` (-2,-2,0) |
+|---|---|---|---|---|---|---|
+| e_c | -0.08 | +0.18 | +0.16 | +0.18 | -0.01 | +0.15 |
+| sds | -1.06 | +0.33 | +1.03 | +0.41 | +0.03 | +0.63 |
+| pds | +4.56 | -0.87 | +0.30 | -1.58 | -0.23 | +0.08 |
+| pdp | -11.26 | +0.50 | +1.83 | +0.60 | -0.54 | +1.14 |
+| decay | -4.78 | +0.96 | +0.35 | +1.71 | +0.21 | +0.63 |
+| decay_pi | -10.55 | -0.13 | +1.55 | +0.23 | -0.94 | +0.78 |
+| pair | +18.54 | 0 | 0 | 0 | 0 | 0 |
+| pair_decay | +13.51 | 0 | 0 | 0 | 0 | 0 |
+| rho_fe | -3.28 | +0.18 | +0.09 | +0.17 | 0 | +0.05 |
+| rho_c | -5.67 | 0 | 0 | 0 | 0 | 0 |
+| hubbard_c | -0.03 | +0.04 | +0.03 | +0.04 | -0.01 | +0.03 |
+
+The bond integrals and their decays move the pair energies by up to
+1.8 eV per unit relative change, with signs that differ between pairs,
+while the pair term and the density on carbon move the solution energy
+and none of the pair energies: a fit can reshape the pair interaction and
+keep the single-carbon properties. The far pair (-2,0,-2) responds
+weakly (-0.5 to -0.9 eV per doubling of pdp or decay_pi), so removing
+its +0.7 eV takes large changes of the pi bond.
 
 ## What this means
 
