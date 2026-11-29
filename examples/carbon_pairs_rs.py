@@ -157,6 +157,15 @@ def superposed_start(n, sites, single):
     return cell, np.vstack([new, c_new]), list(sp) + [C] * len(sites)
 
 
+def model_params(args):
+    """IRON_CARBON_FIT, or the values of a fit checkpoint (``--params``)."""
+    values = {}
+    if getattr(args, "params", None):
+        with open(args.params) as fh:
+            values = json.load(fh)["values"]
+    return iron_carbon(**values)
+
+
 def load(out, job):
     path = os.path.join(out, job + ".npz")
     if not os.path.exists(path):
@@ -167,7 +176,7 @@ def load(out, job):
 
 def relax(job, cell_, pos, sp, args, seed):
     cell = RsCell(job, cell_, pos, sp, tol=1e-6, accept=1e-5, adjoint_tol=1e-7)
-    cell.set_params(iron_carbon())
+    cell.set_params(model_params(args))
     part = os.path.join(args.out, job + ".part.npz")
     if os.path.exists(part):
         cell.positions = np.load(part)["positions"]
@@ -214,7 +223,7 @@ def run_job(job, args):
     if job == "ref":
         cell, pos, sp = structure(args.n, [])
         cell_ = RsCell(job, cell, pos, sp)
-        cell_.set_params(iron_carbon())
+        cell_.set_params(model_params(args))
         out = cell_.ground_state()
         np.savez(os.path.join(args.out, job + ".npz"), positions=pos, species=np.asarray(sp),
                  cell=cell, energy=out["energy"], max_force=0.0,
@@ -327,6 +336,7 @@ def main():
                     help="start pairs from the superposed single-carbon displacements")
     ap.add_argument("--rmin", type=float, default=2.4, help="rigid: smallest separation (A)")
     ap.add_argument("--set", nargs="*", default=[], help="rigid: Fe-C parameter overrides name=value")
+    ap.add_argument("--params", help="fit checkpoint (JSON with 'values') instead of IRON_CARBON_FIT")
     ap.add_argument("--json")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
