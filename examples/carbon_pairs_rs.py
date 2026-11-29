@@ -18,6 +18,7 @@ axis of the second (x, y or z).
     uv run python examples/carbon_pairs_rs.py OUT pairs           # list the classes
     uv run python examples/carbon_pairs_rs.py OUT run JOB [JOB...] # ref, single, pair_<k>
     uv run python examples/carbon_pairs_rs.py OUT report [--json FILE]
+    uv run python examples/carbon_pairs_rs.py OUT rigid --n 5 --rmax 6   # unrelaxed checks
 
 Results: docs/carbon-pairs.md.
 """
@@ -283,10 +284,38 @@ def report(args):
             json.dump({"n": args.n, "solution_cell": e_sol, "pairs": rows}, fh, indent=1)
 
 
+def rigid(args):
+    """Unrelaxed pair binding (one self-consistent state per cell, from a
+    Stoner start with Fe moments 2.8 muB), optionally with Fe-C model
+    parameters overridden (``--set name=value``): the cell-size and
+    term-by-term checks of docs/carbon-pairs.md."""
+    vals = {kv.split("=")[0]: float(kv.split("=")[1]) for kv in args.set}
+    p = iron_carbon(**vals)
+    i0, classes = pair_classes(args.n, args.rmax)
+
+    def solve(sites):
+        cell, pos, sp = structure(args.n, sites)
+        c = RsCell("rigid", cell, pos, sp)
+        c.set_params(p)
+        c.fe_moment = 2.8
+        o = c.solve()
+        return o["energy"], float(np.sum(o["moment"]))
+
+    e0, m0 = solve([])
+    e1, m1 = solve([i0])
+    print(f"n={args.n} {vals}: E(FeC) - E(Fe) = {e1 - e0:.4f} eV, dM = {m1 - m0:+.3f} muB", flush=True)
+    for k, cl in enumerate(classes):
+        if cl["distance"] < args.rmin:
+            continue
+        e2, m2 = solve([i0, cl["site"]])
+        print(f"  {label(cl['key']):<28} {cl['distance']:6.3f} A  E_b {e2 - 2 * e1 + e0:+.4f} eV  "
+              f"dM2 - 2 dM1 {(m2 - m0) - 2 * (m1 - m0):+.3f} muB", flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("out")
-    ap.add_argument("what", choices=["pairs", "run", "report"])
+    ap.add_argument("what", choices=["pairs", "run", "report", "rigid"])
     ap.add_argument("jobs", nargs="*")
     ap.add_argument("--n", type=int, default=4, help="cubic cells per edge")
     ap.add_argument("--rmax", type=float, default=4.6, help="largest C-C separation (A)")
@@ -296,6 +325,8 @@ def main():
     ap.add_argument("--noise", type=float, default=0.01, help="random start displacement (A)")
     ap.add_argument("--superpose", action=argparse.BooleanOptionalAction, default=True,
                     help="start pairs from the superposed single-carbon displacements")
+    ap.add_argument("--rmin", type=float, default=2.4, help="rigid: smallest separation (A)")
+    ap.add_argument("--set", nargs="*", default=[], help="rigid: Fe-C parameter overrides name=value")
     ap.add_argument("--json")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
@@ -307,6 +338,8 @@ def main():
     elif args.what == "run":
         for job in args.jobs:
             run_job(job, args)
+    elif args.what == "rigid":
+        rigid(args)
     else:
         report(args)
 
