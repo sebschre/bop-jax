@@ -17,7 +17,7 @@ again converges the two.
 
 Run with:
   uv run python examples/fit_iron_carbon_pairs.py OUTER [--start ck.json]
-      [--checkpoint best.json] [--free a,b,c] [--max-nfev N] [--quick]
+      [--checkpoint best.json] [--free a,b,c] [--max-nfev N] [--tol name=tol] [--quick]
 """
 
 import argparse
@@ -103,6 +103,8 @@ def main():
     ap.add_argument("--checkpoint", help="JSON file the best point is written to")
     ap.add_argument("--free", help="comma-separated parameters to fit")
     ap.add_argument("--max-nfev", type=int, default=60)
+    ap.add_argument("--tol", action="append", default=[], metavar="NAME=TOL",
+                    help="override a target's tolerance (repeatable)")
     ap.add_argument("--quick", action="store_true", help="evaluate the start only")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
@@ -113,6 +115,9 @@ def main():
             start.update(json.load(fh)["values"])
     names = args.free.split(",") if args.free else DEFAULT_FREE
     model = PairModel(args.outer, checkpoint=args.checkpoint, verbose=args.verbose)
+    for item in args.tol:
+        k, v = item.split("=")
+        model.targets[k] = (model.targets[k][0], float(v))
     model.fixed = {k: v for k, v in start.items() if k not in names}
     x0 = np.array([start[k] for k in names])
     lo = np.array([BOUNDS[k][0] for k in names])
