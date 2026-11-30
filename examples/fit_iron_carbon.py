@@ -113,6 +113,7 @@ class Model:
         self.checkpoint = checkpoint
         self.ftol = ftol
         self.verbose = verbose
+        self.targets = dict(TARGETS)
         self.oct = RsCell("oct", *fe_with_carbon("octahedral"))
         self.tet = RsCell("tet", *fe_with_carbon("tetrahedral"))
         self.cem = RsCell("cem", *cementite())
@@ -238,9 +239,9 @@ class Model:
             for c in (self.oct, self.tet, self.cem):  # start the next one afresh
                 c.positions = self.ideal[c.name].copy()
                 c._x = None
-            return np.full(len(TARGETS) + 1, 1e2)
+            return np.full(len(self.targets) + 1, 1e2)
         self.last = out
-        r = np.array([(out[k] - t) / tol for k, (t, tol) in TARGETS.items()]
+        r = np.array([(out[k] - t) / tol for k, (t, tol) in self.targets.items()]
                      + [max(0.0, MIN_FE_C - out["min Fe-C"]) / 0.05])
         r = np.nan_to_num(r, nan=1e2, posinf=1e2, neginf=-1e2)
         self.n_eval += 1
@@ -252,7 +253,7 @@ class Model:
             mark = "*" if cost < self.best[0] else " "
             print(f"[{self.n_eval:4d}]{mark}cost {cost:8.3f} ({out['time']:.0f} s)  "
                   + " ".join(f"{k}={v:.4g}" for k, v in values.items()), flush=True)
-            print("        " + " ".join(f"{k}={out[k]:.3f}" for k in TARGETS)
+            print("        " + " ".join(f"{k}={out[k]:.3f}" for k in self.targets)
                   + f" | r_ax={out['r axial']:.3f} r_tr={out['r transverse']:.3f}"
                   f" minFeC={out['min Fe-C']:.3f}", flush=True)
         if cost < self.best[0]:
@@ -300,13 +301,13 @@ def report(model, values):
                                                    ground=True)),
             ("Fe3C relaxed", model.properties(values, relax_cementite=True, ground=True))]
     print(f"{'property':14s} " + " ".join(f"{n:>16s}" for n, _ in rows) + f" {'target':>9s}")
-    for k, (t, _) in TARGETS.items():
+    for k, (t, _) in model.targets.items():
         print(f"{k:14s} " + " ".join(f"{o[k]:16.4f}" for _, o in rows) + f" {t:9.4f}")
     for k in ("r axial", "r transverse", "min Fe-C", "m Fe nn oct", "m C oct", "charge C Fe3C",
               "fmax"):
         print(f"{k:14s} " + " ".join(f"{o[k]:16.4f}" for _, o in rows))
     for name, o in rows:
-        cost = sum(((o[k] - t) / tol) ** 2 for k, (t, tol) in TARGETS.items())
+        cost = sum(((o[k] - t) / tol) ** 2 for k, (t, tol) in model.targets.items())
         print(f"cost ({name}) {cost:.3f}")
 
 
