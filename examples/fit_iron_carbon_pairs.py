@@ -27,6 +27,7 @@ import time
 
 import numpy as np
 from _iron_carbon_rs import RsCell
+from carbon_pairs_rs import pair_classes, superposed_start
 from fit_iron_carbon import BOUNDS, Model, jacobian, report
 from scipy.optimize import least_squares
 
@@ -71,13 +72,26 @@ def frozen_cell(path, name):
 
 
 class PairModel(Model):
-    def __init__(self, outer, **kw):
+    """With ``relax_single`` the single carbon is relaxed at every evaluation
+    and each pair cell is the superposition of two copies of its displacement
+    field (``carbon_pairs_rs.superposed_start``), plus a per-pair correction
+    E(relaxed) - E(superposed) taken at the first evaluation from the OUTER
+    relaxations.  Frozen geometries alone let the fit exploit the single cell
+    falling out of equilibrium: its energy enters every pair twice."""
+
+    def __init__(self, outer, relax_single=False, **kw):
         super().__init__(**kw)
         self.ref_cell = frozen_cell(os.path.join(outer, "ref.npz"), "ref54")
         self.single = frozen_cell(os.path.join(outer, "single.npz"), "single54")
         self.pairs = {k: frozen_cell(os.path.join(outer, job + ".npz"), job)
                       for k, (job, _, _) in DFT_PAIRS.items()}
         self.targets.update({k: (t, tol) for k, (_, t, tol) in DFT_PAIRS.items()})
+        self.relax_single = relax_single
+        self.correction = None
+        if relax_single:
+            i0, classes = pair_classes(3, 5.0)
+            self.sites = {k: [i0, classes[int(job.split("_")[1])]["site"]]
+                          for k, (job, _, _) in DFT_PAIRS.items()}
 
     def properties(self, values, relax_cementite=True, reset=False, ground=False):
         out = super().properties(values, relax_cementite=relax_cementite, reset=reset,
@@ -89,9 +103,29 @@ class PairModel(Model):
             c.set_params(p)
             return (c.ground_state() if (ground or c._x is None) else c.solve())["energy"]
 
-        e0, e1 = energy(self.ref_cell), energy(self.single)
-        for k, c in self.pairs.items():
-            out[k] = energy(c) - 2 * e1 + e0
+        e0 = energy(self.ref_cell)
+        if not self.relax_single:
+            e1 = energy(self.single)
+            for k, c in self.pairs.items():
+                out[k] = energy(c) - 2 * e1 + e0
+        else:
+            first = self.correction is None
+            if first:  # relaxed pair energies at the OUTER parameters
+                relaxed = {k: energy(c) for k, c in self.pairs.items()}
+            e1 = energy(self.single)
+            self.single.relax(ftol=0.01, maxiter=100)
+            e1 = self.single.out["energy"]
+            if first:
+                self.correction = {}
+            for k, c in self.pairs.items():
+                c.positions = superposed_start(3, self.sites[k],
+                                               {"positions": self.single.positions})[1]
+                e = energy(c)
+                if first:
+                    self.correction[k] = relaxed[k] - e
+                    print(f"  {k}: relaxed - superposed = {self.correction[k]:+.3f} eV",
+                          flush=True)
+                out[k] = e + self.correction[k] - 2 * e1 + e0
         out["time"] += time.time() - t0
         return out
 
@@ -105,6 +139,8 @@ def main():
     ap.add_argument("--max-nfev", type=int, default=60)
     ap.add_argument("--tol", action="append", default=[], metavar="NAME=TOL",
                     help="override a target's tolerance (repeatable)")
+    ap.add_argument("--relax-single", action="store_true",
+                    help="relax the single carbon at every evaluation, pairs by superposition")
     ap.add_argument("--quick", action="store_true", help="evaluate the start only")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
@@ -114,7 +150,7 @@ def main():
         with open(args.start) as fh:
             start.update(json.load(fh)["values"])
     names = args.free.split(",") if args.free else DEFAULT_FREE
-    model = PairModel(args.outer, checkpoint=args.checkpoint, verbose=args.verbose)
+    model = PairModel(args.outer, relax_single=args.relax_single, checkpoint=args.checkpoint, verbose=args.verbose)
     for item in args.tol:
         k, v = item.split("=")
         model.targets[k] = (model.targets[k][0], float(v))
