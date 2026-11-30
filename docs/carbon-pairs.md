@@ -15,7 +15,11 @@ separation up to 5.7 A (+0.4 to +1.0 eV beyond the first two shells, where
 DFT values are of the order of 0.1 eV), and the repulsion comes from the
 electronic (bond) part of the Fe-C model. It is not a cell-size, magnetic
 state or embedding artefact. A multi-carbon study with this model would be
-dominated by it; the cross terms need C-C pair data in the fit first.**
+dominated by it. A refit of the Fe-C cross terms against DFT pair energies
+(below) does not remove it: with the single carbon kept relaxed, the ten
+fitted parameters move the far pairs by less than 0.1 eV. This is a limit of
+the model's functional form, and the potential is not suitable for
+quantitative multi-carbon energetics.**
 
 ## Setup
 
@@ -174,6 +178,58 @@ keep the single-carbon properties. The far pair (-2,0,-2) responds
 weakly (-0.5 to -0.9 eV per doubling of pdp or decay_pi), so removing
 its +0.7 eV takes large changes of the pi bond.
 
+### Refit against DFT pair energies
+
+`examples/fit_iron_carbon_pairs.py` adds seven C-C binding energies to the
+targets of `fit_iron_carbon.py`: the 54-atom column of Table VIII of Domain,
+Becquart and Foct, PRB 69, 144112 (2004) (same cell as the model, so both
+carry the same periodic images), with the sign changed (positive =
+repulsion). The free parameters are the ten of the table above without
+`hubbard_c`. Relaxing seven pairs per evaluation is too slow, so the fit
+runs in outer iterations: relax at the current parameters, fit with
+geometries held, re-relax.
+
+| DFT config | job | d / a0 | DFT 54 | DFT 128 | model start | fit 1, frozen | fit 1, re-relaxed | fit 2 (best) |
+|---|---|---|---|---|---|---|---|---|
+| 1 | pair_1 | 0.71 | +0.94 | +0.65 | +2.04 | +1.29 | +2.01 | +1.91 |
+| 2 | pair_2 | 0.87 | +0.42 | +0.09 | +0.67 | +0.14 | +0.81 | +0.76 |
+| 3 | pair_4 | 1 (along axis) | +2.28 | +1.67 | +1.30 | +1.08 | +1.83 | (+3.47) |
+| 4 | pair_3 | 1 (across) | +0.17 | +0.09 | +0.86 | +0.29 | +1.02 | +0.95 |
+| 5 | pair_5 | 1.12 | +0.14 | -0.13 | +0.99 | +0.36 | +1.07 | +1.03 |
+| 6 | pair_7 | 1.41 | +0.20 | -0.14 | +1.02 | +0.39 | +1.13 | +1.14 |
+| 7 | pair_10 | 1.73 | +0.09 | -0.16 | +1.12 | +0.45 | +1.06 | +1.08 |
+
+(eV, 54-Fe cells.)
+
+- **Fit 1 (frozen geometries)** reached cost 107 from 390 and appeared to
+  bring the far pairs to +0.3 to +0.45 eV. Re-relaxing at its parameters
+  put them back at +1.0 to +1.1 eV. The cause: the frozen single-carbon
+  cell, whose energy enters every pair energy twice, sat 0.41 eV above its
+  minimum at the new parameters, which lowered every binding energy by
+  about 0.8 eV. The fit had drifted towards parameters that enlarge this
+  error (stiffer carbon: P axial 9.3 -> 10.9, barrier 1.19 -> 1.35 eV). The
+  re-relaxed pair cells are correctly relaxed: from the ideal lattice they
+  relax by twice the single carbon's 5.47 eV, and the superposition of two
+  single-carbon fields is within 0.1 eV of the relaxed far pairs. Even
+  unrelaxed, the far pair 7 binds at +0.97 eV.
+- **Fit 2** (`--relax-single`) relaxes the single carbon at every
+  evaluation and builds each pair cell from two copies of its displacement
+  field, plus the per-pair difference to the full relaxation at the start
+  (-0.1 eV for the far pairs; -0.50 eV for config 1 and -3.98 eV for config
+  3, whose carbons share an Fe neighbour, so those two are unreliable away
+  from the start). Tolerances on the barrier (0.05 eV) and cementite
+  pressure (2 GPa) tightened. After 16 evaluations the cost went from 524 to
+  511, the far pairs 4-7 moved by less than 0.07 eV, the barrier from 1.35
+  to 1.30 eV. The fit was stopped there.
+
+The far-pair repulsion comes from the iron d-band magnetic response to
+carbon (see the non-magnetic variant above), which the Fe-C bond integrals,
+their decays, the pair term and the embedding densities do not control
+once the single carbon is held at equilibrium. Removing it would need the
+magnetic terms themselves (Stoner coupling around carbon, the carbon
+Hubbard term) in the fit, at the risk of the pure-Fe magnetism, or an
+explicit, empirical C-C pair correction.
+
 ## What this means
 
 - **For the multi-carbon dislocation study:** with this model, carbons
@@ -186,8 +242,15 @@ its +0.7 eV takes large changes of the pi bond.
   Fe), so the fitted solution energy and the migration barrier carry an
   image interaction of a few tenths of an eV that the dilute limit does
   not. Fitting in 128-atom cells, with C-C pair energies from DFT in the
-  target set, is the next step. It also needs the 1.42 A pair to have a
-  self-consistent state.
+  target set, was tried (above) and does not reach the DFT values with
+  these parameters. The 1.42 A pair also has no self-consistent state.
+- **Use:** the potential is fine for single carbon and for the dislocation
+  results of [Carbon at a screw dislocation](carbon-dislocation.md). For
+  several carbons, it overestimates the C-C repulsion by about 0.9 eV at
+  2.9-5 A (DFT 54-atom values 0.1-0.2 eV, 128-atom values about -0.15 eV);
+  multi-carbon configurations from it are not quantitative, and an apparent
+  avoidance of carbon-carbon neighbours at a core would be an artefact.
+  `IRON_CARBON_FIT` is unchanged.
 
 ## Running
 
@@ -206,3 +269,11 @@ uv run python examples/carbon_pairs_rs.py $OUT rigid --n 4 --rmax 4.6 \
 Jobs are written to `$OUT/<job>.npz` and skipped when present; interrupted
 relaxations resume from `<job>.part.npz`. Two jobs run well in parallel with
 `RAYON_NUM_THREADS=2` each on 4 cores.
+
+The refit (outer iteration: relax `ref`, `single` and the seven DFT pairs
+with `--n 3 --rmax 5.0 --params ck.json` into `OUTER`, then):
+
+```bash
+uv run python examples/fit_iron_carbon_pairs.py OUTER --start ck.json \
+    --checkpoint next.json --relax-single --tol "E saddle - oct=0.05"
+```
