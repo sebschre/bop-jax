@@ -1,0 +1,156 @@
+name: Release bopfox-rs
+
+# Push a tag bopfox-rs-vX.Y.Z whose version matches bopfox-rs/Cargo.toml and
+# bopfox-rs/pyproject.toml. CI runs, the crate is packaged and verified,
+# abi3 wheels (Python >= 3.11) are built for Linux, macOS and Windows, and a
+# GitHub release is created with everything attached. The release is not
+# marked "latest", so the bopjax release stays the one shown on the repo page.
+# If a release for the tag already exists, the files are attached to it and
+# its notes are kept.
+#
+# Rust users depend on the tag directly (no registry needed):
+#   bopfox-rs = { git = "https://github.com/<owner>/<repo>", tag = "bopfox-rs-vX.Y.Z" }
+
+on:
+  push:
+    tags: ["bopfox-rs-v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check-version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches Cargo.toml and pyproject.toml
+        run: |
+          tag="${GITHUB_REF_NAME#bopfox-rs-v}"
+          cargo=$(python3 -c 'import tomllib; print(tomllib.load(open("bopfox-rs/Cargo.toml", "rb"))["package"]["version"])')
+          py=$(python3 -c 'import tomllib; print(tomllib.load(open("bopfox-rs/pyproject.toml", "rb"))["project"]["version"])')
+          ok=1
+          [ "$tag" = "$cargo" ] || { echo "::error::Tag $tag does not match Cargo.toml version $cargo"; ok=0; }
+          [ "$tag" = "$py" ] || { echo "::error::Tag $tag does not match pyproject.toml version $py"; ok=0; }
+          [ "$ok" = 1 ]
+
+  ci:
+    needs: check-version
+    uses: ./.github/workflows/ci.yml
+
+  crate:
+    needs: check-version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bopfox-rs
+      # Builds the crate from the packaged sources alone, which is what a
+      # git or registry dependency sees.
+      - run: cargo package --locked
+        working-directory: bopfox-rs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rs-crate
+          path: bopfox-rs/target/package/*.crate
+
+  wheels:
+    needs: check-version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, os: ubuntu-latest, target: x86_64, smoke: true }
+          - { name: linux-aarch64, os: ubuntu-24.04-arm, target: aarch64, smoke: true }
+          - { name: macos-arm64, os: macos-14, target: aarch64-apple-darwin, smoke: true }
+          - { name: macos-x86_64, os: macos-14, target: x86_64-apple-darwin, smoke: false }
+          - { name: windows-x86_64, os: windows-latest, target: x64, smoke: true }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: PyO3/maturin-action@v1
+        with:
+          working-directory: bopfox-rs
+          target: ${{ matrix.target }}
+          manylinux: auto
+          args: --release --out dist
+      - name: Smoke-test the wheel
+        if: matrix.smoke
+        shell: bash
+        run: |
+          python -m pip install bopfox-rs/dist/*.whl
+          python -c "import bopfox_rs, bopfox_rs._core; print(bopfox_rs.Potential)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rs-wheels-${{ matrix.name }}
+          path: bopfox-rs/dist/*.whl
+
+  sdist:
+    needs: check-version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: PyO3/maturin-action@v1
+        with:
+          working-directory: bopfox-rs
+          command: sdist
+          args: --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rs-sdist
+          path: bopfox-rs/dist/*.tar.gz
+
+  release:
+    needs: [ci, crate, wheels, sdist]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rs-*
+          path: dist/
+          merge-multiple: true
+      - run: ls -l dist/
+      - name: Create or update the GitHub release
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            cat > notes.md <<NOTES
+          ## Rust
+
+          \`\`\`toml
+          [dependencies]
+          bopfox-rs = { git = "https://github.com/${GITHUB_REPOSITORY}", tag = "${TAG}" }
+          \`\`\`
+
+          ## Python
+
+          \`\`\`bash
+          # prebuilt wheel for your platform (abi3, Python >= 3.11)
+          pip install bopfox-rs --find-links https://github.com/${GITHUB_REPOSITORY}/releases/expanded_assets/${TAG}
+          # or from source (needs a Rust toolchain)
+          pip install "bopfox-rs @ git+https://github.com/${GITHUB_REPOSITORY}@${TAG}#subdirectory=bopfox-rs"
+          \`\`\`
+
+          Add \`[ase]\` for the ASE calculator.
+
+          NOTES
+            # Changelog since the previous bopfox-rs release, not the previous bopjax one.
+            prev=$(git tag -l 'bopfox-rs-v*' --sort=-v:refname | grep -vx "$TAG" | head -1 || true)
+            extra=()
+            [ -n "$prev" ] && extra=(--notes-start-tag "$prev")
+            gh release create "$TAG" dist/* --title "bopfox-rs ${TAG#bopfox-rs-}" \
+              --notes-file notes.md --generate-notes "${extra[@]}" --verify-tag --latest=false
+          fi

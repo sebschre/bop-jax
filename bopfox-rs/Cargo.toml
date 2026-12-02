@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Analytic bond-order potentials in Rust with analytic forces (port of bopjax)"
 license = "MIT"
+repository = "https://github.com/sebschre/bop-jax"
 publish = false
 
 [lib]

@@ -555,3 +555,31 @@ out["axes_gradient"]
 
 The model JSON uses the field names of `bopjax.BOPConfig` and the bopjax
 parameter dictionaries (`src/model.rs`).
+
+## Install from a release
+
+Releases are tagged `bopfox-rs-vX.Y.Z`, separately from the bopjax `vX.Y.Z`
+tags. Rust projects depend on the tag; cargo finds the crate in the
+`bopfox-rs/` subdirectory on its own:
+
+```toml
+[dependencies]
+bopfox-rs = { git = "https://github.com/sebschre/bop-jax", tag = "bopfox-rs-v0.1.0" }
+```
+
+Python projects install the prebuilt wheel (abi3, Python >= 3.11; Linux
+x86_64/aarch64, macOS arm64/x86_64, Windows x86_64):
+
+```bash
+pip install bopfox-rs --find-links https://github.com/sebschre/bop-jax/releases/expanded_assets/bopfox-rs-v0.1.0
+```
+
+To release: bump `version` in both `Cargo.toml` and `pyproject.toml`, merge,
+then push the tag from `main`:
+
+```bash
+git tag bopfox-rs-v0.1.0 && git push origin bopfox-rs-v0.1.0
+```
+
+`.github/workflows/release-rs.yml` checks the versions, runs CI, verifies
+the packaged crate, builds the wheels and sdist, and creates the release.
